@@ -134,15 +134,15 @@ ErrPick:
     If Not Quiet Then MsgBox "无法打开文件选择框：" & vbCrLf & Err.Description, vbExclamation, "EBOM 领料操作台"
 End Sub
 
-Public Sub ImportEbomFromPath(ByVal ebomPath As String, Optional ByVal Quiet As Boolean = False)
-    DoImportEbom ebomPath, False, Quiet
+Public Sub ImportEbomFromPath(ByVal ebomPath As String, Optional ByVal Quiet As Boolean = False, Optional ByVal SheetName As String = "")
+    DoImportEbom ebomPath, False, Quiet, SheetName
 End Sub
 
 Public Sub ImportPastedEbomAndFillConsole(Optional ByVal Quiet As Boolean = False)
     DoImportEbom "", True, Quiet
 End Sub
 
-Private Sub DoImportEbom(ByVal path As String, ByVal fromPaste As Boolean, ByVal Quiet As Boolean)
+Private Sub DoImportEbom(ByVal path As String, ByVal fromPaste As Boolean, ByVal Quiet As Boolean, Optional ByVal targetSheet As String = "")
     Dim oldScreen As Boolean, oldAlerts As Boolean, oldEvents As Boolean, oldSec As Long
     Dim wb As Workbook, owns As Boolean, errText As String, finalMsg As String
     Dim ws As Worksheet, wsPaste As Worksheet, unlocked As Boolean, nCfg As Long, proj As String, e As TEbom
@@ -172,7 +172,7 @@ Private Sub DoImportEbom(ByVal path As String, ByVal fromPaste As Boolean, ByVal
         If Len(path) = 0 Then Err.Raise vbObjectError + 2100, , "未指定 EBOM 文件路径。"
         If Dir$(path, vbNormal) = "" Then Err.Raise vbObjectError + 2102, , "找不到 EBOM 文件：" & vbCrLf & path
         Set wb = OpenEbomReadOnly(path, owns)
-        ScanEbom wb, e
+        If Not ScanEbom(wb, e, targetSheet, Quiet) Then GoTo CleanExit
         srcText = "EBOM 路径：" & path
     End If
 
@@ -219,7 +219,7 @@ End Sub
 Public Sub GenerateRequisition(Optional ByVal Quiet As Boolean = False)
     Dim oldScreen As Boolean, oldAlerts As Boolean, oldEvents As Boolean, oldSec As Long
     Dim wbEbom As Workbook, owns As Boolean, wb As Workbook, ws As Worksheet, wsRules As Worksheet, wsPaste As Worksheet, tpl As Worksheet
-    Dim errText As String, path As String, picked As String, fromPaste As Boolean
+    Dim errText As String, path As String, picked As String, fromPaste As Boolean, chosenSheet As String
     Dim projectName As String, demandDate As String, receiver As String, lenUnit As String, mode As String, finalMsg As String
     Dim roundStep As Double, allowance As Double, excludeBag As Boolean, unlocked As Boolean
     Dim frontRules As Object, rearRules As Object, exclusions As Object, forced As Object, tapeRules As Object, bags As Object
@@ -249,6 +249,9 @@ Public Sub GenerateRequisition(Optional ByVal Quiet As Boolean = False)
             picked = PickEbomFile()
             If Len(picked) = 0 Then GoTo CleanExit
             path = picked
+            chosenSheet = ""
+        Else
+            chosenSheet = StoredSheetName(ws)
         End If
     End If
 
@@ -274,7 +277,7 @@ Public Sub GenerateRequisition(Optional ByVal Quiet As Boolean = False)
         ScanEbomSheet wsPaste, e, True
     Else
         Set wbEbom = OpenEbomReadOnly(path, owns)
-        ScanEbom wbEbom, e
+        If Not ScanEbom(wbEbom, e, chosenSheet, Quiet) Then GoTo CleanExit
         If excludeBag Then
             Set bags = CollectAirbagCodes(wbEbom)
             For Each k In bags.Keys
@@ -491,7 +494,7 @@ Public Sub RestorePasteTemplate(Optional ByVal Quiet As Boolean = False)
     ws.Range("A1:I1").Merge
     ws.Range("A1").Value = "EBOM 手动粘贴区（支持 A型横向矩阵 / B型纵向堆叠；整表粘贴可从 A1 覆盖）"
     With ws.Range("A1:P1")
-        .Interior.Color = RGB(44, 62, 80)
+        .Interior.Color = RGB(31, 45, 61)
         .Font.Name = "微软雅黑": .Font.Size = 10: .Font.Bold = True: .Font.Color = RGB(255, 255, 255)
         .HorizontalAlignment = xlLeft: .VerticalAlignment = xlCenter
     End With
@@ -508,16 +511,16 @@ Public Sub RestorePasteTemplate(Optional ByVal Quiet As Boolean = False)
                   "配置", "", "", "")
     For c = 1 To 16
         With ws.Cells(2, c)
-            .Value = hints(c - 1): .Interior.Color = RGB(237, 242, 247): .Font.Name = "微软雅黑": .Font.Size = 8.5
-            .Font.Color = RGB(72, 101, 129): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
-            .Borders.LineStyle = xlContinuous: .Borders.Color = RGB(203, 213, 225)
+            .Value = hints(c - 1): .Interior.Color = RGB(238, 241, 245): .Font.Name = "微软雅黑": .Font.Size = 8.5
+            .Font.Color = RGB(75, 85, 99): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
+            .Borders.LineStyle = xlContinuous: .Borders.Color = RGB(198, 206, 216)
         End With
         With ws.Cells(3, c)
             .Value = heads(c - 1)
-            .Interior.Color = IIf(c <= 13, RGB(217, 226, 236), RGB(239, 246, 255))
+            .Interior.Color = IIf(c <= 13, RGB(228, 233, 239), RGB(238, 242, 246))
             .Font.Name = "微软雅黑": .Font.Size = 9.5: .Font.Bold = True
-            .Font.Color = RGB(16, 42, 67): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
-            .Borders.LineStyle = xlContinuous: .Borders.Color = RGB(203, 213, 225)
+            .Font.Color = RGB(31, 41, 55): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
+            .Borders.LineStyle = xlContinuous: .Borders.Color = RGB(198, 206, 216)
             If c > 13 Then .NumberFormat = "@"
         End With
     Next c
@@ -525,8 +528,8 @@ Public Sub RestorePasteTemplate(Optional ByVal Quiet As Boolean = False)
     ws.Range("A4:B103,D4:G103,K4:M103").NumberFormat = "@"
     ws.Range("H4:J103").NumberFormat = "General"
     ws.Range("A4:P103").Borders.LineStyle = xlContinuous
-    ws.Range("A4:P103").Borders.Color = RGB(203, 213, 225)
-    ws.Range("A4:A103,E4:F103,H4:H103,K4:K103").Interior.Color = RGB(255, 251, 235)
+    ws.Range("A4:P103").Borders.Color = RGB(198, 206, 216)
+    ws.Range("A4:A103,E4:F103,H4:H103,K4:K103").Interior.Color = RGB(250, 249, 245)
     Application.ScreenUpdating = old
     If Not Quiet Then MsgBox "已恢复《EBOM粘贴区》第 1~3 行标准模板表头。", vbInformation, "EBOM 领料操作台"
     Exit Sub
@@ -742,20 +745,104 @@ Private Function FactorOf(ByVal v As Variant) As Double
     End If
 End Function
 
-Private Sub ScanEbom(ByVal wb As Workbook, ByRef e As TEbom)
-    Dim ws As Worksheet, mainWs As Worksheet, hdr As Long
-    For Each ws In wb.Worksheets
-        If Not IgnoredSheet(ws.Name) Then
-            hdr = FindEbomHeader(ws)
-            If hdr > 0 Then
-                Set mainWs = ws
-                Exit For
-            End If
-        End If
-    Next ws
-    If mainWs Is Nothing Then Err.Raise vbObjectError + 2201, , "在 EBOM 前 5 行中未找到同一行同时含“模块号”“材料名称”的主表。"
+Private Function ScanEbom(ByVal wb As Workbook, ByRef e As TEbom, Optional ByVal targetSheet As String = "", Optional ByVal Quiet As Boolean = False) As Boolean
+    Dim mainWs As Worksheet
+    Set mainWs = PickEbomSheet(wb, targetSheet, Quiet)
+    If mainWs Is Nothing Then Exit Function
     ScanEbomSheet mainWs, e, False
-End Sub
+    ScanEbom = True
+End Function
+
+Private Function PickEbomSheet(ByVal wb As Workbook, ByVal targetSheet As String, ByVal Quiet As Boolean) As Worksheet
+    Dim ws As Worksheet, i As Long, cnt As Long, hdr As Long, recIdx As Long, firstHdrIdx As Long
+    Dim msg As String, ans As String, idx As Long, matched As Worksheet, oldScr As Boolean
+
+    cnt = wb.Worksheets.Count
+    If cnt = 0 Then Err.Raise vbObjectError + 2201, , "工作簿中没有可用工作表。"
+
+    ' 1. 若已指定目标工作表（如导入后点击“生成领料单”或测试脚本传参），直接定位该表
+    targetSheet = TrimEx(targetSheet)
+    If Len(targetSheet) > 0 Then
+        On Error Resume Next
+        Set matched = wb.Worksheets(targetSheet)
+        On Error GoTo 0
+        If Not matched Is Nothing Then
+            Set PickEbomSheet = matched
+            Exit Function
+        End If
+    End If
+
+    ' 2. 只有 1 个工作表时直接读取，无需弹窗
+    If cnt = 1 Then
+        Set PickEbomSheet = wb.Worksheets(1)
+        Exit Function
+    End If
+
+    ' 3. 多个工作表：先扫描推荐项（同时含“模块号”“材料名称”且非忽略分表）
+    For i = 1 To cnt
+        Set ws = wb.Worksheets(i)
+        hdr = FindEbomHeader(ws)
+        If hdr > 0 Then
+            If firstHdrIdx = 0 Then firstHdrIdx = i
+            If recIdx = 0 And Not IgnoredSheet(ws.Name) Then recIdx = i
+        End If
+    Next i
+    If recIdx = 0 Then recIdx = firstHdrIdx
+
+    ' 静默模式（自动化测试）：直接取推荐主表
+    If Quiet Then
+        If recIdx > 0 Then
+            Set PickEbomSheet = wb.Worksheets(recIdx)
+            Exit Function
+        End If
+        Err.Raise vbObjectError + 2201, , "在 EBOM 前 5 行中未找到同一行同时含“模块号”“材料名称”的主表。"
+    End If
+
+    ' 交互模式：弹窗列出全部工作表，让用户手动选择正确的工作表（默认预填推荐序号）
+    msg = "检测到该工作簿共有 " & cnt & " 个工作表，请输入要导入的工作表序号（或完整表名）：" & vbCrLf & vbCrLf
+    For i = 1 To cnt
+        Set ws = wb.Worksheets(i)
+        hdr = FindEbomHeader(ws)
+        msg = msg & i & ". " & ws.Name
+        If i = recIdx And hdr > 0 Then
+            msg = msg & "  [推荐：检测到EBOM表头]"
+        ElseIf hdr > 0 Then
+            msg = msg & "  [含EBOM表头]"
+        End If
+        msg = msg & vbCrLf
+    Next i
+    msg = msg & vbCrLf & "提示：直接回车使用默认序号，点击“取消”中止导入。"
+
+    oldScr = Application.ScreenUpdating
+    Application.ScreenUpdating = True
+    Do
+        ans = InputBox(msg, "选择 EBOM 工作表", IIf(recIdx > 0, CStr(recIdx), "1"))
+        If StrPtr(ans) = 0 Or Len(TrimEx(ans)) = 0 Then
+            Application.ScreenUpdating = oldScr
+            Exit Function
+        End If
+        ans = TrimEx(ans)
+        Set matched = Nothing
+        If IsNumeric(ans) Then
+            idx = CLng(Val(ans))
+            If idx >= 1 And idx <= cnt Then Set matched = wb.Worksheets(idx)
+        End If
+        If matched Is Nothing Then
+            For i = 1 To cnt
+                If StrComp(wb.Worksheets(i).Name, ans, vbTextCompare) = 0 Then
+                    Set matched = wb.Worksheets(i)
+                    Exit For
+                End If
+            Next i
+        End If
+        If Not matched Is Nothing Then
+            Application.ScreenUpdating = oldScr
+            Set PickEbomSheet = matched
+            Exit Function
+        End If
+        MsgBox "未找到序号或名称为“" & ans & "”的工作表，请输入 1~" & cnt & " 之间的序号或准确表名。", vbExclamation, "选择 EBOM 工作表"
+    Loop
+End Function
 
 Private Sub ScanEbomSheet(ByVal mainWs As Worksheet, ByRef e As TEbom, Optional ByVal isPasteSheet As Boolean = False)
     Dim c As Long, r As Long, hdr As Long, lastRow As Long, miss As String, hit As Boolean
@@ -1104,7 +1191,7 @@ Private Sub WriteDefaultRules(ByVal ws As Worksheet)
     ws.Cells.Font.Name = "微软雅黑"
     ws.Cells.Font.Size = 10
     ws.Range("A1:E1").Value = Array("前段捷翼码前缀", "前段排除备注关键字", "后段捷翼码前缀", "强制归前段/排除的指定捷翼码", "胶带类换算取整种类（仅mm/m生效）")
-    ws.Range("A1:E1").Interior.Color = RGB(44, 62, 80)
+    ws.Range("A1:E1").Interior.Color = RGB(31, 45, 61)
     ws.Range("A1:E1").Font.Color = RGB(255, 255, 255)
     ws.Range("A1:E1").Font.Bold = True
     arr = Split(DEF_FRONT, ",")
@@ -1126,15 +1213,15 @@ Private Sub WriteDefaultRules(ByVal ws As Worksheet)
     Next i
     With ws.Range("A1:E22")
         .Borders.LineStyle = xlContinuous
-        .Borders.Color = RGB(203, 213, 225)
+        .Borders.Color = RGB(198, 206, 216)
         .VerticalAlignment = xlCenter
         .WrapText = True
     End With
-    ws.Range("A2:A6").Interior.Color = RGB(236, 253, 245)
-    ws.Range("B2").Interior.Color = RGB(255, 251, 235)
-    ws.Range("C2:C22").Interior.Color = RGB(239, 246, 255)
-    ws.Range("D2:D22").Interior.Color = RGB(255, 241, 242)
-    ws.Range("E2:E22").Interior.Color = RGB(240, 253, 250)
+    ws.Range("A2:A6").Interior.Color = RGB(255, 255, 255)
+    ws.Range("B2").Interior.Color = RGB(246, 247, 249)
+    ws.Range("C2:C22").Interior.Color = RGB(255, 255, 255)
+    ws.Range("D2:D22").Interior.Color = RGB(246, 247, 249)
+    ws.Range("E2:E22").Interior.Color = RGB(255, 255, 255)
     ws.Range("A1:E1").HorizontalAlignment = xlCenter
     ws.Range("A1:E1").RowHeight = 32
     ws.Columns(1).ColumnWidth = 22
@@ -1702,14 +1789,14 @@ Private Sub WriteAudit(ByVal wb As Workbook)
 
     ws.Range(ws.Cells(1, 3), ws.Cells(gON + 1, 4)).NumberFormat = "@"
     ws.Range(ws.Cells(1, 1), ws.Cells(gON + 1, ncol)).Value = arr
-    StyleTable ws, gON + 1, ncol, RGB(44, 62, 80)
+    StyleTable ws, gON + 1, ncol, RGB(31, 45, 61)
 
     If gON > 0 Then
         ws.Range(ws.Cells(2, 1), ws.Cells(gON + 1, 1)).NumberFormat = "0"
         ws.Range(ws.Cells(2, 7), ws.Cells(gON + 1, cTot + 2)).NumberFormat = "#,##0.######"
         ws.Range(ws.Cells(2, 5), ws.Cells(gON + 1, 6)).HorizontalAlignment = xlCenter
         ws.Range(ws.Cells(2, cTot), ws.Cells(gON + 1, cTot + 2)).Font.Bold = True
-        ws.Range(ws.Cells(2, cTot + 1), ws.Cells(gON + 1, cTot + 2)).Interior.Color = RGB(239, 246, 255)
+        ws.Range(ws.Cells(2, cTot + 1), ws.Cells(gON + 1, cTot + 2)).Interior.Color = RGB(238, 242, 246)
         ws.Range(ws.Cells(2, cTot + 3), ws.Cells(gON + 1, cTot + 3)).WrapText = True
     End If
 
@@ -1732,7 +1819,7 @@ End Sub
 
 Private Sub WriteFrontSummary(ByVal wb As Workbook)
     Dim ws As Worksheet, ids() As Long, n As Long, i As Long, j As Long, r As Long, raw As Double, arr() As Variant
-    Set ws = ResetSheet(wb, SH_FRONT, RGB(3, 105, 161))
+    Set ws = ResetSheet(wb, SH_FRONT, RGB(60, 78, 98))
     ReDim ids(1 To IIf(mN > 0, mN, 1))
     For i = 1 To mN
         If mMisc(i) = "前段" Then
@@ -1763,13 +1850,13 @@ Private Sub WriteFrontSummary(ByVal wb As Workbook)
 
     ws.Range("C1:D" & n + 1).NumberFormat = "@"
     ws.Range("A1:I" & n + 1).Value = arr
-    StyleTable ws, n + 1, 9, RGB(74, 107, 130)
+    StyleTable ws, n + 1, 9, RGB(60, 78, 98)
     If n > 0 Then
         ws.Range("A2:A" & n + 1).NumberFormat = "0"
         ws.Range("F2:F" & n + 1).NumberFormat = "#,##0.##"
         ws.Range("G2:G" & n + 1).NumberFormat = "0.00"
         ws.Range("E2:E" & n + 1).HorizontalAlignment = xlCenter
-        ws.Range("G2:G" & n + 1).Interior.Color = RGB(236, 253, 245)
+        ws.Range("G2:G" & n + 1).Interior.Color = RGB(238, 242, 246)
         ws.Range("G2:G" & n + 1).Font.Bold = True
         ws.Range("I2:I" & n + 1).WrapText = True
     End If
@@ -1803,7 +1890,7 @@ Private Sub WritePending(ByVal wb As Workbook)
     End If
 
     If n > 1 Then SortIds ids, n, False
-    Set ws = ResetSheet(wb, SH_PEND, RGB(194, 65, 12))
+    Set ws = ResetSheet(wb, SH_PEND, RGB(120, 53, 15))
     ReDim arr(1 To n + 1, 1 To 8)
     arr(1, 1) = "序号": arr(1, 2) = "材料名称": arr(1, 3) = "厂家号": arr(1, 4) = "捷翼码"
     arr(1, 5) = "单位": arr(1, 6) = "备注": arr(1, 7) = "待确认原因": arr(1, 8) = "需求汇总（原始单位）"
@@ -1824,9 +1911,9 @@ Private Sub WritePending(ByVal wb As Workbook)
     ws.Range("C1:D" & n + 1).NumberFormat = "@"
     ws.Range("H1:H" & n + 1).NumberFormat = "@"
     ws.Range("A1:H" & n + 1).Value = arr
-    StyleTable ws, n + 1, 8, RGB(194, 65, 12)
+    StyleTable ws, n + 1, 8, RGB(120, 53, 15)
     ws.Range("A2:H" & n + 1).WrapText = True
-    ws.Range("F2:H" & n + 1).Interior.Color = RGB(255, 251, 235)
+    ws.Range("F2:H" & n + 1).Interior.Color = RGB(250, 249, 245)
     For j = 1 To n
         If Not mBadUnit(ids(j)) Then ws.Cells(j + 1, 8).NumberFormat = "#,##0.######"
     Next j
@@ -1943,6 +2030,18 @@ Private Function StoredPath(ByVal ws As Worksheet) As String
     s = CleanText(ws.Range("F3").Value)
     p = InStr(s, "：")
     If p > 0 Then StoredPath = TrimEx(Mid$(s, p + 1))
+End Function
+
+Private Function StoredSheetName(ByVal ws As Worksheet) As String
+    Dim s As String, p1 As Long, p2 As Long, nm As String
+    If IsPasteSource(ws) Then Exit Function
+    s = CleanText(ws.Range("F4").Value)
+    p1 = InStr(1, s, "来源：", vbTextCompare)
+    If p1 = 0 Then Exit Function
+    p1 = p1 + 3
+    p2 = InStr(p1, s, "；", vbTextCompare)
+    If p2 > p1 Then nm = TrimEx(Mid$(s, p1, p2 - p1)) Else nm = TrimEx(Mid$(s, p1))
+    If Len(nm) > 0 And StrComp(nm, SH_PASTE, vbTextCompare) <> 0 Then StoredSheetName = nm
 End Function
 
 Private Sub ProtectConsole(ByVal ws As Worksheet)
