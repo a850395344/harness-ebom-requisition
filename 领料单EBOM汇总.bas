@@ -1,5 +1,61 @@
 Attribute VB_Name = "模块1"
 Option Explicit
+
+#If VBA7 Then
+    Private Type OPENFILENAMEW
+        lStructSize As Long
+        hwndOwner As LongPtr
+        hInstance As LongPtr
+        lpstrFilter As LongPtr
+        lpstrCustomFilter As LongPtr
+        nMaxCustFilter As Long
+        nFilterIndex As Long
+        lpstrFile As LongPtr
+        nMaxFile As Long
+        lpstrFileTitle As LongPtr
+        nMaxFileTitle As Long
+        lpstrInitialDir As LongPtr
+        lpstrTitle As LongPtr
+        Flags As Long
+        nFileOffset As Integer
+        nFileExtension As Integer
+        lpstrDefExt As LongPtr
+        lCustData As LongPtr
+        lpfnHook As LongPtr
+        lpTemplateName As LongPtr
+        pvReserved As LongPtr
+        dwReserved As Long
+        FlagsEx As Long
+    End Type
+    Private Declare PtrSafe Function GetOpenFileNameW Lib "comdlg32.dll" (ByRef lpofn As OPENFILENAMEW) As Long
+#Else
+    Private Type OPENFILENAMEW
+        lStructSize As Long
+        hwndOwner As Long
+        hInstance As Long
+        lpstrFilter As Long
+        lpstrCustomFilter As Long
+        nMaxCustFilter As Long
+        nFilterIndex As Long
+        lpstrFile As Long
+        nMaxFile As Long
+        lpstrFileTitle As Long
+        nMaxFileTitle As Long
+        lpstrInitialDir As Long
+        lpstrTitle As Long
+        Flags As Long
+        nFileOffset As Integer
+        nFileExtension As Integer
+        lpstrDefExt As Long
+        lCustData As Long
+        lpfnHook As Long
+        lpTemplateName As Long
+        pvReserved As Long
+        dwReserved As Long
+        FlagsEx As Long
+    End Type
+    Private Declare Function GetOpenFileNameW Lib "comdlg32.dll" (ByRef lpofn As OPENFILENAMEW) As Long
+#End If
 '==================================================================================================
 '  领料单 EBOM 自动汇总宏（标准 VBA，兼容 WPS 表格 / Microsoft Excel，无需手动添加引用）
 '  ① ImportEbomAndFillConsole     ：选择外部 EBOM，识别 A/B 型，写入操作台 A~C（D 列留空）
@@ -550,19 +606,54 @@ End Sub
 '==================================================================================================
 
 Private Function PickEbomFile() As String
-    Dim fd As Object, startDir As String
-    Set fd = Application.FileDialog(msoFileDialogFilePicker)
-    With fd
-        .Title = "选择 EBOM 工作簿（.xlsx / .xlsm / .xls）"
-        .ButtonName = "选择 EBOM"
-        .AllowMultiSelect = False
-        .Filters.Clear
-        .Filters.Add "Excel 工作簿 (*.xlsx; *.xlsm; *.xls)", "*.xlsx;*.xlsm;*.xls"
-        .Filters.Add "所有文件 (*.*)", "*.*"
-        startDir = ThisWorkbook.Path
-        If Len(startDir) > 0 Then .InitialFileName = startDir & Application.PathSeparator
-        If .Show = -1 Then PickEbomFile = CStr(.SelectedItems(1))
-    End With
+    Dim startDir As String, picked As String, v As Variant
+    startDir = ThisWorkbook.Path
+    If Len(startDir) > 0 Then
+        If LCase$(Left$(startDir, 4)) = "http" Then
+            startDir = ""
+        Else
+            On Error Resume Next
+            If Dir$(startDir, vbDirectory) = "" Then startDir = ""
+            On Error GoTo 0
+        End If
+    End If
+
+    ' 优先调用 Windows 原生文件选择框，避免 WPS 云文档文件框点击“浏览”闪退
+    On Error GoTo FallbackDlg
+    picked = PickFileWin32("选择 EBOM 工作簿（.xlsx / .xlsm / .xls）", startDir)
+    PickEbomFile = picked
+    Exit Function
+
+FallbackDlg:
+    On Error GoTo 0
+    v = Application.GetOpenFilename("Excel 工作簿 (*.xlsx;*.xlsm;*.xls),*.xlsx;*.xlsm;*.xls,所有文件 (*.*),*.*", 1, "选择 EBOM 工作簿（.xlsx / .xlsm / .xls）")
+    If VarType(v) = vbString Then PickEbomFile = CStr(v)
+End Function
+
+Private Function PickFileWin32(ByVal titleText As String, ByVal initDir As String) As String
+    Dim ofn As OPENFILENAMEW
+    Dim filterStr As String, buf As String, ret As Long, nulPos As Long
+    filterStr = "Excel 工作簿 (*.xlsx; *.xlsm; *.xls)" & vbNullChar & "*.xlsx;*.xlsm;*.xls" & vbNullChar & _
+                "所有文件 (*.*)" & vbNullChar & "*.*" & vbNullChar & vbNullChar
+    buf = String$(32768, vbNullChar)
+
+    ofn.lStructSize = LenB(ofn)
+    On Error Resume Next
+    ofn.hwndOwner = Application.Hwnd
+    On Error GoTo 0
+    ofn.lpstrFilter = StrPtr(filterStr)
+    ofn.nFilterIndex = 1
+    ofn.lpstrFile = StrPtr(buf)
+    ofn.nMaxFile = Len(buf) - 1
+    If Len(initDir) > 0 Then ofn.lpstrInitialDir = StrPtr(initDir)
+    ofn.lpstrTitle = StrPtr(titleText)
+    ofn.Flags = &H81808 ' OFN_EXPLORER Or OFN_FILEMUSTEXIST Or OFN_PATHMUSTEXIST Or OFN_NOCHANGEDIR
+
+    ret = GetOpenFileNameW(ofn)
+    If ret <> 0 Then
+        nulPos = InStr(buf, vbNullChar)
+        If nulPos > 1 Then PickFileWin32 = Left$(buf, nulPos - 1)
+    End If
 End Function
 
 Private Function OpenEbomReadOnly(ByVal path As String, ByRef owns As Boolean) As Workbook
