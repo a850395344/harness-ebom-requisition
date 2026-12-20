@@ -416,6 +416,8 @@ Public Sub ClearRequisitionData(Optional ByVal Quiet As Boolean = False)
     End If
     ws.Range("A12:K12").ClearContents
     ws.Rows(12).RowHeight = 18
+    ws.PageSetup.CenterHeader = ""
+    ws.PageSetup.PrintTitleRows = "$7:$11"
     ws.PageSetup.PrintArea = "A1:K16"
 
     Application.DisplayAlerts = oldAlerts
@@ -1987,6 +1989,12 @@ Private Function WriteTemplate(ByVal wb As Workbook, ByVal nRear As Long, ByVal 
         If ws.Rows(k).RowHeight < 18 Then ws.Rows(k).RowHeight = 18
     Next k
 
+    If Len(CleanText(projectName)) > 0 Then
+        ws.PageSetup.CenterHeader = "物料所在项目：" & CleanText(projectName)
+    Else
+        ws.PageSetup.CenterHeader = ""
+    End If
+    ws.PageSetup.PrintTitleRows = "$7:$11"
     ws.PageSetup.PrintArea = "A1:K" & lastFooter
     ws.PageSetup.FitToPagesWide = 1
     ws.PageSetup.FitToPagesTall = False
