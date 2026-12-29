@@ -1,0 +1,11 @@
+{
+  "macro_version": "3.0.4",
+  "core_version": "3.0.4",
+  "release_date": "2026-12-29",
+  "summary": "新增纯 VBA 零依赖在线更新功能（Gitee 优先/GitHub 兜底、旁路下载、PK 头与字节阈值校验、失败打开 Release 页）。",
+  "download_gitee": "https://gitee.com/yangchenzhao1/harness-ebom-requisition/releases/download/v3.0.4/EBOM%E7%94%9F%E6%88%90%E9%A2%86%E6%96%99%E5%8D%95_v3.0.4.xlsm",
+  "download_github": "https://github.com/a850395344/harness-ebom-requisition/releases/download/v3.0.4/EBOM._v3.0.4.xlsm",
+  "release_page_gitee": "https://gitee.com/yangchenzhao1/harness-ebom-requisition/releases",
+  "release_page_github": "https://github.com/a850395344/harness-ebom-requisition/releases",
+  "min_bytes": 120000
+}
